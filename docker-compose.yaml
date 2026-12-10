@@ -1,0 +1,23 @@
+services:
+  kaffehaus-gateway:
+    build: .
+    image: kaffehaus-gateway:local
+    container_name: kaffehaus-gateway
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SERVER_PORT: 8081
+      IDENTIDAD_URL: ${DOCKER_IDENTIDAD_URL:-http://kaffehaus-identidad:8082}
+      INVENTARIO_URL: ${DOCKER_INVENTARIO_URL:-http://kaffehaus-inventario:8083}
+      VENTAS_URL: ${DOCKER_VENTAS_URL:-http://kaffehaus-ventas:8084}
+      KEYCLOAK_JWKS_URL: http://kaffehaus-keycloak:8080/realms/kaffehaus/protocol/openid-connect/certs
+      KEYCLOAK_SALUD_URL: http://kaffehaus-keycloak:9000/health/ready
+    ports:
+      - "${SERVER_PORT:?Falta SERVER_PORT en .env}:8081"
+    networks:
+      - kaffehaus-red
+
+networks:
+  kaffehaus-red:
+    external: true
+    name: kaffehaus-red

@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, production]
+  push:
+    branches: ['feature/**']
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SERVICIO: kaffehaus-gateway
+  JAVA_VERSION: '21'
+
+jobs:
+  politica-de-ramas:
+    name: Politica de ramas
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Validar origen y destino del pull request
+        env:
+          ORIGEN: ${{ github.head_ref }}
+          DESTINO: ${{ github.base_ref }}
+        run: |
+          case "$DESTINO:$ORIGEN" in
+            production:develop) ;;
+            develop:feature/*|develop:dependabot/*) ;;
+            *)
+              echo "::error::No se permite fusionar '$ORIGEN' en '$DESTINO'. Flujo valido: feature/* -> develop -> production"
+              exit 1
+              ;;
+          esac
+
+  pruebas:
+    name: Pruebas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Compilar y probar
+        run: chmod +x mvnw && ./mvnw -B -ntp verify
+      - name: Resumen de pruebas
+        if: ${{ !cancelled() }}
+        run: sh .github/scripts/resumen-pruebas.sh target/surefire-reports "Pruebas" >> "$GITHUB_STEP_SUMMARY"
+      - name: Guardar reportes de pruebas
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reportes-pruebas
+          path: target/surefire-reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  imagen:
+    name: Imagen Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Revisar el Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Construir la imagen
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ env.SERVICIO }}:ci
+          cache-from: type=gha,scope=${{ env.SERVICIO }}
+          cache-to: type=gha,mode=max,scope=${{ env.SERVICIO }}
+      - name: Escanear vulnerabilidades de la imagen
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: ${{ env.SERVICIO }}:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
+  seguridad:
+    name: Seguridad
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Buscar dependencias vulnerables y secretos
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
+  revision-de-dependencias:
+    name: Revision de dependencias
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
+        with:
+          fail-on-severity: high

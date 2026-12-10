@@ -1,0 +1,17 @@
+target/
+.env
+.env.template
+.git
+.idea
+.vscode
+contratos-eventos/
+.rules/
+*.md
+docker-compose.yaml
+src/test/
+mvnw.cmd
+migracion/
+HELP.md
+.github/
+despliegue/
+.gitattributes

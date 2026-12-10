@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: kaffehaus-gateway
+  config:
+    import: "optional:file:.env[.properties]"
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 30s
+
+server:
+  port: ${SERVER_PORT}
+
+gateway:
+  servicios:
+    identidad: ${IDENTIDAD_URL}
+    inventario: ${INVENTARIO_URL}
+    ventas: ${VENTAS_URL}
+  keycloak:
+    salud: ${KEYCLOAK_SALUD_URL}
+
+seguridad:
+  keycloak:
+    emisor: ${KEYCLOAK_ISSUER}
+    url-de-claves: ${KEYCLOAK_JWKS_URL}
+    audiencia: ${KEYCLOAK_AUDIENCIA:kaffehaus-api}
+  cors:
+    origenes-permitidos: ${CORS_ORIGENES}
